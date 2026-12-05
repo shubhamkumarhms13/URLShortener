@@ -2,6 +2,8 @@ package com.shubham.tinylink.services;
 
 import com.shubham.tinylink.dto.ShortenUrlRequest;
 import com.shubham.tinylink.dto.ShortenUrlResponse;
+import com.shubham.tinylink.dto.UrlAnalyticsResponse;
+import com.shubham.tinylink.dto.UrlStatsResponse;
 import com.shubham.tinylink.models.ClickEvent;
 import com.shubham.tinylink.models.UrlData;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -153,6 +156,97 @@ public class UrlShortenerService {
 
             clickAnalytics.get(shortCode).add(clickEvent);
             log.debug("Recorder click for short code: {}", shortCode);
+        }
+    }
+
+    public Optional<UrlStatsResponse> getUrlStats(String shortCode) {
+        UrlData urlData = urlMappings.get(shortCode);
+
+        if (urlData == null) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                UrlStatsResponse.builder()
+                        .shortCode(shortCode)
+                        .originalUrl(urlData.getOriginalUrl())
+                        .clickCount(urlData.getClickCount())
+                        .createdAt(urlData.getCreatedAt())
+                        .expiresAt(urlData.getExpiresAt())
+                        .isActive(urlData.isActive())
+                        .createdBy(urlData.getCreatedBy())
+                        .build());
+    }
+
+    public Optional<UrlAnalyticsResponse> getUrlAnalytics(String shortCode) {
+        UrlData urlData = urlMappings.get(shortCode);
+
+        if (urlData == null) {
+            return Optional.empty();
+        }
+
+        List<ClickEvent> clicks = clickAnalytics.getOrDefault(shortCode, new ArrayList<>());
+
+        Map<String, Integer> clicksByReferrer = clicks.stream()
+                .filter(c -> c.getReferrer() != null)
+                .collect(Collectors.groupingBy(ClickEvent::getReferrer, Collectors.summingInt(e -> 1)));
+
+        Map<String, Integer> clicksByHour = clicks.stream()
+                .collect(Collectors.groupingBy(c -> c.getTimeStamp().getHour() + ":00", Collectors.summingInt(e -> 1)));
+
+        Map<String, Integer> clicksByDay = clicks.stream()
+                .collect(Collectors.groupingBy(c -> c.getTimeStamp().toLocalDate().toString(), Collectors.summingInt(e -> 1)));
+
+        List<ClickEvent> recentClicks = clicks.stream().sorted((a, b) -> b.getTimeStamp().compareTo(a.getTimeStamp())).limit(10).toList();
+
+        return Optional.of(
+                UrlAnalyticsResponse.builder()
+                        .shortCode(shortCode)
+                        .originalUrl(urlData.getOriginalUrl())
+                        .totalClicks(urlData.getClickCount())
+                        .createdAt(urlData.getCreatedAt())
+                        .expiresAt(urlData.getExpiresAt())
+                        .recentClicks(recentClicks)
+                        .clicksByReferrer(clicksByReferrer)
+                        .clicksByHour(clicksByHour)
+                        .clicksByDay(clicksByDay)
+                        .build()
+        );
+    }
+
+    public boolean deleteUrl(String shortCode) {
+        UrlData urlData = urlMappings.get(shortCode);
+        if (urlData != null) {
+            urlData.setActive(false);
+            deleteCacheUrl(shortCode);
+            log.info("Deleted URL: {}", shortCode);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void deleteCacheUrl(String shortCode) {
+        try {
+            redisTemplate.delete(shortCode);
+        } catch (Exception e) {
+            log.warn("Failed to delete cached url for {}: {}", shortCode, e.getMessage());
+        }
+    }
+
+    public void cleanupExpiredUrls() {
+        int cleanedCount = 0;
+
+        LocalDateTime now = LocalDateTime.now();
+        for (Map.Entry<String, UrlData> entry : urlMappings.entrySet()) {
+            UrlData urlData = entry.getValue();
+            if (urlData.getExpiresAt() != null && urlData.getExpiresAt().isBefore(now) && urlData.isActive()) {
+                urlData.setActive(false);
+                deleteCacheUrl(entry.getKey());
+                cleanedCount++;
+            }
+        }
+        if (cleanedCount > 0) {
+            log.info("Cleaned up {} expired urls", cleanedCount);
         }
     }
 }

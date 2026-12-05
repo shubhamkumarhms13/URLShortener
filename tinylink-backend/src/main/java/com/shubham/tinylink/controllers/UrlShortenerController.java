@@ -2,6 +2,8 @@ package com.shubham.tinylink.controllers;
 
 import com.shubham.tinylink.dto.ShortenUrlRequest;
 import com.shubham.tinylink.dto.ShortenUrlResponse;
+import com.shubham.tinylink.dto.UrlAnalyticsResponse;
+import com.shubham.tinylink.dto.UrlStatsResponse;
 import com.shubham.tinylink.services.RateLimitService;
 import com.shubham.tinylink.services.UrlShortenerService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -67,6 +69,38 @@ public class UrlShortenerController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
     }
+
+    @GetMapping("/stats/{shortCode}")
+    public ResponseEntity<?> getUrlStats(@PathVariable String shortCode) {
+        Optional<UrlStatsResponse> stats = urlShortenerService.getUrlStats(shortCode);
+        if (stats.isPresent()) {
+            return ResponseEntity.status(HttpStatus.OK).body(stats.get());
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "short code not found"));
+        }
+    }
+
+    @GetMapping("/analytics/{shortCode}")
+    public ResponseEntity<?> getUrlAnalytics(@PathVariable String shortCode) {
+        Optional<UrlAnalyticsResponse> analytics = urlShortenerService.getUrlAnalytics(shortCode);
+
+        if (analytics.isPresent()) {
+            return ResponseEntity.status(HttpStatus.OK).body(analytics.get());
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "short code not found"));
+        }
+    }
+
+    @DeleteMapping("/{shortCode}")
+    public ResponseEntity<?> deleteUrl(@PathVariable String shortCode) {
+        boolean deleted = urlShortenerService.deleteUrl(shortCode);
+        if (deleted) {
+            return ResponseEntity.ok(Map.of("message", "URL deleted successfully"));
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "short code not found"));
+        }
+    }
+
 
     private String getClientIp(HttpServletRequest httpRequest) {
         String xForwardedFor = httpRequest.getHeader("X-Forwarded-For");
