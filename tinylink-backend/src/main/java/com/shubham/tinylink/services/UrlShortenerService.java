@@ -28,7 +28,7 @@ public class UrlShortenerService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final Map<String, UrlData> urlMappings = new ConcurrentHashMap<>();
     private final Map<String, List<ClickEvent>> clickAnalytics = new ConcurrentHashMap<>();
-    @Value("${tiny-link.baseUrl}")
+    @Value("${tiny-link.base-url}")
     private String baseUrl;
     @Value("${tiny-link.short-code.length}")
     private int shortCodeLength;
